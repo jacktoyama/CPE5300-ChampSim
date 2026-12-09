@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "address.h"
 #include "champsim.h"
@@ -11,9 +12,9 @@
 
 struct adaptive_stride : public champsim::modules::prefetcher {
   struct tracker_entry {
-    champsim::address ip{};                                // the IP we're tracking
-    champsim::block_number last_cl_addr{};                 // the last address accessed by this IP
-    champsim::block_number::difference_type last_stride{}; // the stride between the last two addresses accessed by this IP
+    champsim::address ip{};                                // This instruction.
+    champsim::block_number last_cl_addr{};                 // Its last cache line.
+    champsim::block_number::difference_type last_stride{}; // Its last stride.
 
     auto index() const
     {
@@ -30,7 +31,7 @@ struct adaptive_stride : public champsim::modules::prefetcher {
   struct lookahead_entry {
     champsim::address address{};
     champsim::address::difference_type stride{};
-    int degree = 0; // degree remaining
+    int degree = 0; // Requests left.
   };
 
   constexpr static std::size_t TRACKER_SETS = 256;
@@ -41,10 +42,9 @@ struct adaptive_stride : public champsim::modules::prefetcher {
 
   champsim::msl::lru_table<tracker_entry> table{TRACKER_SETS, TRACKER_WAYS};
 
-  //----------ADDED state for adpative strides----------------------------------
+  // Adaptive settings.
 
-  //
-  static constexpr uint64_t PERIOD = 2048; // Observation window size
+  static constexpr uint64_t PERIOD = 2048; // Accesses per period.
   static constexpr uint64_t MIN_SAMPLES = 16;
   static constexpr int MIN_DEGREE = 1;
   static constexpr int MAX_DEGREE = 8;
@@ -52,11 +52,14 @@ struct adaptive_stride : public champsim::modules::prefetcher {
   static constexpr double LOW_THRESH = 0.40;
   
   int cur_degree = 3;
-  uint64_t pf_issued = 0; // Number of prefetches
-  uint64_t pf_useful = 0; // Successful prefetches
-  uint64_t period_count = 0; // Count for period of observation
+  uint64_t pf_issued = 0; // Requests accepted.
+  uint64_t pf_useful = 0; // Useful hits.
+  uint64_t period_count = 0; // Accesses this period.
+  uint64_t pf_unused = 0; // Unused evictions.
 
   void end_period();
+
+  std::vector<std::optional<champsim::block_number>> unused_lines;
 
 public:
   using champsim::modules::prefetcher::prefetcher;
@@ -65,6 +68,8 @@ public:
                                     uint32_t metadata_in);
   uint32_t prefetcher_cache_fill(champsim::address addr, long set, long way, uint8_t prefetch, champsim::address evicted_addr, uint32_t metadata_in);
   void prefetcher_cycle_operate();
+
+  void prefetcher_initialize();
 };
 
 #endif

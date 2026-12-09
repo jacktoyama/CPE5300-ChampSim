@@ -68,10 +68,7 @@
     "prefetch_as_load": false,
     "virtual_prefetch": false,
     "prefetch_activate": "LOAD,PREFETCH",
-    "prefetcher": {
-      "path" : "adaptive_stride_v2",
-      "class" : "adaptive_stride_v2"
-    }
+    "prefetcher": "no"
   },
 
   "L2C": {
@@ -88,8 +85,8 @@
     "virtual_prefetch": false,
     "prefetch_activate": "LOAD,PREFETCH",
     "prefetcher": {
-      "path" : "adaptive_stride_v2",
-      "class" : "adaptive_stride_v2"
+      "path": "ip_stride",
+      "class": "ip_stride"
     }
   },
 

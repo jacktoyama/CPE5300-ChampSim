@@ -6,10 +6,10 @@
 
 namespace
 {
-  using diff_t = champsim::block_number::difference_type; // stride and offset type shortcut
+  using diff_t = champsim::block_number::difference_type; // Short name for line offsets.
 }
 
-// Queues lookaheads
+// Add a batch to the queue.
 bool adaptive_stride_v2::enqueue_lookahead(champsim::block_number start, champsim::block_number::difference_type stride, uint32_t count)
 {
   if (lookaheads.size() >= MAX_LOOKAHEADS)
@@ -32,38 +32,35 @@ uint32_t adaptive_stride_v2::prefetcher_cache_operate(champsim::address addr, ch
   if (++period_count >= PERIOD)
     end_period();
 
-  // Separation of distance and degree
-  // Distance - How soon prefetching triggers
-  // Degree - How much prefetching is done
+  // Distance is the target lead; degree is the batch size.
   const diff_t distance = LEVELS[cur_level].distance;
   const diff_t degree = LEVELS[cur_level].degree;
 
   auto found = table.check_hit({ip, cl_addr, stride, cl_addr});
 
-  // if we found a matching entry
+  // Found this IP.
   if (found.has_value()) {
     stride = champsim::offset(found->last_cl_addr, cl_addr);
 
-    // Initialize prefetch state unless we somehow saw the same address twice in
-    // a row or if this is the first time we've seen this stride
+    // Start after the same nonzero stride repeats.
     if (stride != 0 && stride == found->last_stride) {
-      // Add offset of already fetched future addresses
+      // See how far ahead we already are.
       const diff_t ahead = champsim::offset(cl_addr, found->last_pf);
-      // Valid only if stride is correct and ahead of cl_addr
+      // The old target must still be ahead on this stride.
       const bool frontier_valid = (ahead % stride == 0) && (ahead / stride > 0);
-      // If not, default to 0 steps
+      // Otherwise start from this load.
       const diff_t steps_ahead = frontier_valid ? (ahead / stride) : 0;
 
-      // Update prefetch location
+      // Keep the old target.
       if (frontier_valid)
         new_last_pf = found->last_pf;
 
-      // If prefetch target is further than we've gone
+      // Extend the lead if needed.
       if (steps_ahead < distance) {
         const champsim::block_number start = frontier_valid ? found->last_pf : cl_addr;
         diff_t count = std::min(degree, distance - steps_ahead);
 
-        // Stop at page boundaries
+        // Stay on this page.
         if (!intern_->virtual_prefetch) {
           diff_t in_page = 0;
           while (in_page < count && champsim::page_number{champsim::address{start + stride * (in_page + 1)}} == champsim::page_number{champsim::address{start}})
@@ -71,14 +68,14 @@ uint32_t adaptive_stride_v2::prefetcher_cache_operate(champsim::address addr, ch
           count = in_page;
         }
 
-        // Queue the new lines and advance the prefetch target
+        // Queue the batch and save its last target.
         if (count > 0 && enqueue_lookahead(start, stride, static_cast<uint32_t>(count)))
           new_last_pf = start + stride * count;
       }
     }
   }
 
-  // update tracking set
+  // Save the new history.
   table.fill({ip, cl_addr, stride, new_last_pf});
 
   return metadata_in;
@@ -86,18 +83,18 @@ uint32_t adaptive_stride_v2::prefetcher_cache_operate(champsim::address addr, ch
 
 void adaptive_stride_v2::prefetcher_cycle_operate()
 {
-  // Ignore if there is no lookahead
+  // Nothing queued yet.
   if (lookaheads.empty())
     return;
 
   const bool mshr_under_light_load = intern_->get_mshr_occupancy_ratio() < 0.5;
 
-  // Round-robin servicing of prefetcher
+  // Take turns between streams.
   std::size_t issued = 0;
   std::size_t visited = 0;
   const std::size_t n = lookaheads.size();
 
-  // Pop a lookahead entry and issue it to be prefetched
+  // Try the next stream.
   while (!lookaheads.empty() && issued < ISSUES_PER_CYCLE && visited < n) {
     auto la = lookaheads.front();
     lookaheads.pop_front();
@@ -130,8 +127,7 @@ uint32_t adaptive_stride_v2::prefetcher_cache_fill(champsim::address addr, long 
 void adaptive_stride_v2::end_period()
 {
   if (pf_issued >= MIN_SAMPLES) {
-    // When the period ends, calculate the accuracy and whether to increase or
-    // decrease the degree if there were enough samples to make an accurate change
+    // Adjust how much we prefetch once there are enough samples.
     double accuracy = double(pf_useful) / double(pf_issued);
 
     if (accuracy > HIGH_THRESH && cur_level + 1 < LEVELS.size())
@@ -140,7 +136,7 @@ void adaptive_stride_v2::end_period()
       --cur_level; 
   }
 
-  // Reset counters
+  // Start a new period.
   pf_issued = 0;
   pf_useful = 0;
   period_count = 0;

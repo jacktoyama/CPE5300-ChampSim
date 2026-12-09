@@ -12,10 +12,10 @@
 
 struct adaptive_stride_v2 : public champsim::modules::prefetcher {
   struct tracker_entry {
-    champsim::address ip{};                                // the IP we're tracking
-    champsim::block_number last_cl_addr{};                 // the last address accessed by this IP
-    champsim::block_number::difference_type last_stride{}; // the stride between the last two addresses accessed by this IP
-    champsim::block_number last_pf{}; // Last prefetched line
+    champsim::address ip{};                                // This instruction.
+    champsim::block_number last_cl_addr{};                 // Its last cache line.
+    champsim::block_number::difference_type last_stride{}; // Its last stride.
+    champsim::block_number last_pf{}; // Farthest line queued.
 
     auto index() const
     {
@@ -51,17 +51,16 @@ struct adaptive_stride_v2 : public champsim::modules::prefetcher {
 
   champsim::msl::lru_table<tracker_entry> table{TRACKER_SETS, TRACKER_WAYS};
 
-  //----------ADDED state for adpative strides----------------------------------
+  // Adaptive settings.
 
-  //
-  static constexpr uint64_t PERIOD = 2048; // Observation window size
+  static constexpr uint64_t PERIOD = 2048; // Accesses per period.
   static constexpr uint64_t MIN_SAMPLES = 16;
   static constexpr double HIGH_THRESH = 0.65;
   static constexpr double LOW_THRESH = 0.30;
   
-  uint64_t pf_issued = 0; // Number of prefetches
-  uint64_t pf_useful = 0; // Successful prefetches
-  uint64_t period_count = 0; // Count for period of observation
+  uint64_t pf_issued = 0; // Requests accepted.
+  uint64_t pf_useful = 0; // Useful hits.
+  uint64_t period_count = 0; // Accesses this period.
 
   void end_period();
 
